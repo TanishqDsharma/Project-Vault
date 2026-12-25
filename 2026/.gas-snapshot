@@ -1,0 +1,4 @@
+Boundaries:testDonationAndExit() (gas: 100576)
+Suite:invariantAccounting() (runs: 64, calls: 2048, reverts: 1663)
+Suite:testFuzzRoundtrip(uint64) (runs: 1000, μ: 129909, ~: 129913)
+Suite:testWorkflow() (gas: 153758)

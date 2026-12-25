@@ -1,4 +1,10 @@
-# Local walkthrough
+# Share pricing
+
+ERC-4626 conversion relies on the inherited virtual asset and share terms. Use previewDeposit and previewWithdraw for rounding-aware estimates. An allocation shifts liquidity into the strategy without increasing totalAssets.
+
+Only funded harvests charge the one-percent manager fee. Direct transfers change the exchange rate without invoking harvest. When a withdrawal exceeds idle liquidity the strategy returns only the shortfall. This model has no external yield source or strategy losses.
+
+## Local walkthrough
 
 Deploy.run initializes the contracts. LocalDemo.run also performs the interactions below. The broadcast sender owns the initial balances and roles. Amounts use base units unless scaled by ether.
 
@@ -12,35 +18,79 @@ Deploy.run initializes the contracts. LocalDemo.run also performs the interactio
         vault.allocate(90 ether);
         vault.harvest(10 ether);
         vault.withdraw(50 ether, actor, actor);
-        
+
 ~~~
 
-## Interface notes
+## Contract reference
 
-@notice An ERC-4626 vault keeps idle assets and a dedicated strategy balance. The manager allocates capital. Withdrawals recall any shortfall atomically. A 1% fee applies to funded harvests only.
-@notice Local demonstration asset. Anyone can mint, so never use it as live collateral.
-contract DemoAsset is ERC20 {
-@notice Create test balances in base units.
+### `faucet`
 
-- function faucet(address to, uint256 n) external {
-contract Reserve {
-@notice Return liquid assets to the creating vault.
+Create test balances in base units.
 
-- function recall(IERC20 token, uint256 n) external {
-@notice A fully liquid custody strategy for studying ERC-4626 rounding.
-contract ManagedVault is ERC4626, Ownable {
-@notice Count strategy and idle assets exactly once.
+~~~solidity
+function faucet(address to, uint256 n) external
+~~~
 
-- function totalAssets() public view override returns (uint256) {
-@notice Move idle underlying to the dedicated reserve.
+### `recall`
 
-- function allocate(uint256 n) external onlyOwner {
-@notice Donate realized yield. Send one percent to the manager and retain the rest for shareholders.
+Return liquid assets to the creating vault.
 
-- function harvest(uint256 n) external {
+~~~solidity
+function recall(IERC20 token, uint256 n) external
+~~~
 
-- function _withdraw(address caller, address receiver, address holder, uint256 assets, uint256 shares)
+### `totalAssets`
 
-## Reproduce measurements
+Count strategy and idle assets exactly once.
 
-Run forge snapshot to refresh .gas-snapshot. Compare numbers only with the same compiler, optimizer and test inputs. Use forge test -vvvv for per-call event and balance traces.
+~~~solidity
+function totalAssets() public view override returns (uint256)
+~~~
+
+### `allocate`
+
+Move idle underlying to the dedicated reserve.
+
+~~~solidity
+function allocate(uint256 n) external onlyOwner
+~~~
+
+### `harvest`
+
+Donate realized yield. Send one percent to the manager and retain the rest for shareholders.
+
+~~~solidity
+function harvest(uint256 n) external
+~~~
+
+## Reproduce verification
+
+Use `forge test --match-contract Boundaries -vvvv` for edge cases and `forge test --match-contract Suite` for the complete workflow, fuzz cases and invariants. Run `forge coverage` and inspect the row for `src/ManagedVault.sol`. The combined total also includes dependency code. A passing invariant only checks the property written in the test over the generated calls.
+
+Local verification used Forge 1.3.5 and Solidity 0.8.30 with the Cancun EVM and 200 optimizer runs. The configuration targets Solidity 0.8.39. Regenerate gas measurements with `forge snapshot` when changing the compiler.
+
+## Continuous integration configuration
+
+The following workflow is provided for review. It is inactive until installed at `.github/workflows/portfolio.yml` in the repository root.
+
+~~~yaml
+name: Portfolio checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+      - uses: foundry-rs/foundry-toolchain@v1
+        with:
+          version: v1.11.0
+      - run: |
+          if [ -d 2026 ]; then cd 2026; fi
+          make deps check demo
+          forge test --gas-report
+          forge coverage
+~~~
